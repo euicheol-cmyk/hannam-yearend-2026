@@ -653,7 +653,8 @@ https://naver.me/59NjuSgv" oninput="parseNaverShare()"></textarea>
         ...r,
         votes: remoteVotes[r.id] ? Object.keys(remoteVotes[r.id]) : []
       }));
-      state = { users: remoteUsers, restaurants: combined };
+      const pendingTemps = (state.restaurants || []).filter(r => String(r.id).startsWith("temp_"));
+      state = { users: remoteUsers, restaurants: [...combined, ...pendingTemps] };
       saveLocal();
       const el = document.getElementById("syncStatus");
       el.textContent = "실시간 공유 중 · 자동 반영";
@@ -888,20 +889,40 @@ https://naver.me/59NjuSgv" oninput="parseNaverShare()"></textarea>
     btn.style.pointerEvents = "none";
     btn.textContent = "⏳ 등록 중...";
     // 누르자마자 입력칸은 즉시 비워서 중복 클릭 혼동 방지
+    const rawPaste = pasteEl.value;
+    const previewName = document.getElementById("restName").value.trim() ||
+      (rawPaste.split(/\r?\n/).map(l => l.trim()).find(l => l && !/^\[?네이버\s*지도\]?$/i.test(l) && !/^https?:\/\//i.test(l)) || "새 식당");
     pasteEl.value = "";
     pasteEl.disabled = true;
     document.getElementById("autoDetectPreview").style.display = "none";
+
+    // 목록에도 즉시 임시 카드 표시 (오류로 오해하지 않도록)
+    const tempId = "temp_" + Date.now();
+    state.restaurants.push({
+      id: tempId,
+      name: `⏳ ${previewName} 정보 불러오는 중...`,
+      address: "네이버 지도에서 정보와 메뉴를 가져오고 있어요",
+      url: "",
+      categories: selectedNewCats.length ? [...selectedNewCats] : ["기타"],
+      memo: "잠시만 기다려 주세요 (1~2초 소요)",
+      addedBy: currentUser,
+      votes: [currentUser]
+    });
+    render();
+    document.getElementById("restaurantList").scrollIntoView({ behavior: "smooth", block: "start" });
 
     try {
       if (pendingNaverPromise) {
         await pendingNaverPromise;
       }
+      state.restaurants = state.restaurants.filter(r => r.id !== tempId);
       const name = document.getElementById("restName").value.trim();
       const address = document.getElementById("restAddr").value.trim();
       const url = document.getElementById("restUrl").value.trim();
       const memo = document.getElementById("restMemo").value.trim();
 
       if (!name) {
+        render();
         alert("식당 이름이나 네이버 지도 링크를 입력해 주세요!");
         return;
       }
@@ -927,12 +948,13 @@ https://naver.me/59NjuSgv" oninput="parseNaverShare()"></textarea>
       showToast("새 식당이 후보에 올라갔어요!");
       saveLocal();
       render();
-      document.getElementById("restaurantList").scrollIntoView({ behavior: "smooth", block: "start" });
 
       await fbReq(`/customRestaurants/${newRest.id}`, "PUT", newRest);
       await fbReq(`/votes/${newRest.id}/${currentUser}`, "PUT", true);
       await syncRemote();
     } catch (e) {
+      state.restaurants = state.restaurants.filter(r => r.id !== tempId);
+      render();
       showToast("저장 오류 — 다시 시도해 주세요");
     } finally {
       isAddingRest = false;
