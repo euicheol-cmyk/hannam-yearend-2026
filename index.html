@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <title>2026 한남동 송년회 무기명 투표</title>
+  <title>2026 한남동 송년회 투표</title>
   <style>
     :root {
       --bg: #f4f6f9;
@@ -394,7 +394,7 @@
     <div class="header-top">
       <div>
         <h1>🥂 2026 한남동 송년회 투표</h1>
-        <p>12월 12일(토) 저녁 · 최대 15명 · 단독 룸 필수 · 무기명</p>
+        <p>12월 12일(토) 저녁 · 최대 15명 · 단독 룸 필수</p>
       </div>
       <div class="badge-count" id="participantCount">0 / 15명 참여</div>
     </div>
@@ -402,13 +402,21 @@
     <div class="sync-status" id="syncStatus">로컬 미리보기 모드 (실시간 DB 연결 대기 중)</div>
   </div>
 
-  <!-- 1. 못 먹는 음식 체크 (무기명) -->
+  <!-- 실시간 투표 결과 요약 -->
+  <div class="card" id="summaryCard">
+    <div class="card-title">
+      <span>📊 실시간 투표 결과</span>
+      <span style="font-size:12px; font-weight:600; color:var(--sub);" id="summaryTotalVotes">총 0표</span>
+    </div>
+    <div id="liveSummaryList" style="font-size:13px; color:#333d4b; line-height:1.6;">아직 투표 내역이 없어요.</div>
+  </div>
+
+  <!-- 1. 못 먹는 음식 체크 -->
   <div class="card">
     <div class="card-title">
       <span>1. 못 먹는 음식 체크</span>
-      <span style="font-size:12px; font-weight:600; color:var(--primary);">완전 무기명</span>
     </div>
-    <div style="font-size:13px; color:var(--sub);">피해야 하는 음식을 눌러 주세요. 누가 체크했는지는 전혀 표시되지 않아요.</div>
+    <div style="font-size:13px; color:var(--sub);">피해야 하는 음식을 눌러 주세요. (중복 선택 가능)</div>
     <div class="chip-group" id="restrictionChips"></div>
     <div class="row" style="margin-top:10px;">
       <input type="text" id="customRestriction" placeholder="기타 입력 (예: 고수, 땅콩)" style="flex:1;" />
@@ -416,7 +424,7 @@
     </div>
 
     <div class="summary-box" id="restrictionSummary">
-      <strong>🚫 우리 팀 못 먹는 음식 집계:</strong> 아직 등록된 내역이 없어요.
+      <strong>🚫 못 먹는 음식 집계:</strong> 아직 등록된 내역이 없어요.
     </div>
   </div>
 
@@ -463,8 +471,8 @@ https://naver.me/59NjuSgv" oninput="parseNaverShare()"></textarea>
 <div class="toast" id="toast"></div>
 
 <script>
-  // 실시간 공유 DB URL (Firebase Realtime DB 등)
-  const SHARED_API_URL = "";
+  // Firebase Realtime Database (경로별 저장으로 동시 투표 충돌 방지)
+  const FB_BASE = "https://hanam-55398-default-rtdb.asia-southeast1.firebasedatabase.app/vote";
   const MAX_PARTICIPANTS = 15;
 
   const RESTRICTION_OPTIONS = [
@@ -577,85 +585,127 @@ https://naver.me/59NjuSgv" oninput="parseNaverShare()"></textarea>
     }
   }
 
-  async function saveState() {
+  function saveLocal() {
     safeSetStorage("hannam_yearend_2026", JSON.stringify(state));
-    if (SHARED_API_URL) {
-      try {
-        await fetch(SHARED_API_URL, {
-          method: "PUT",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(state)
-        });
-      } catch (e) {}
-    }
-    render();
+  }
+
+  async function fbReq(path, method = "GET", body = undefined) {
+    const url = `${FB_BASE}${path}.json` + (method === "GET" ? `?t=${Date.now()}` : "");
+    const opts = { method, headers: { "Content-Type": "application/json" } };
+    if (body !== undefined) opts.body = JSON.stringify(body);
+    const res = await fetch(url, opts);
+    if (!res.ok) throw new Error("FB error " + res.status);
+    return method === "GET" ? res.json() : null;
   }
 
   async function syncRemote() {
-    if (!SHARED_API_URL) return;
     try {
-      const res = await fetch(SHARED_API_URL);
-      if (res.ok) {
-        const remote = await res.json();
-        if (remote && remote.restaurants) {
-          state = remote;
-          if (!state.users) state.users = {};
-          safeSetStorage("hannam_yearend_2026", JSON.stringify(state));
-          const el = document.getElementById("syncStatus");
-          el.textContent = "실시간 공유 중 · 새로고침 없이 자동 반영";
-          el.classList.add("live");
-          render();
-        }
-      }
-    } catch (e) {}
+      const data = await fbReq("");
+      const remoteUsers = (data && data.users) || {};
+      const remoteVotes = (data && data.votes) || {};
+      const remoteCustom = (data && data.customRestaurants) ? Object.values(data.customRestaurants) : [];
+      const baseList = JSON.parse(JSON.stringify(DEFAULT_DATA.restaurants));
+      const combined = [...baseList, ...remoteCustom].map(r => ({
+        ...r,
+        votes: remoteVotes[r.id] ? Object.keys(remoteVotes[r.id]) : []
+      }));
+      state = { users: remoteUsers, restaurants: combined };
+      saveLocal();
+      const el = document.getElementById("syncStatus");
+      el.textContent = "실시간 공유 중 · 자동 반영";
+      el.classList.add("live");
+      render();
+    } catch (e) {
+      const el = document.getElementById("syncStatus");
+      el.textContent = "연결 확인 중... (새로고침해 보세요)";
+      el.classList.remove("live");
+    }
   }
 
-  function toggleRestriction(item) {
+  async function toggleRestriction(item) {
     ensureUser();
-    const list = state.users[currentUser].restrictions;
+    const list = state.users[currentUser].restrictions || [];
     const idx = list.indexOf(item);
     if (idx >= 0) {
       list.splice(idx, 1);
     } else {
       list.push(item);
-      showToast("무기명으로 반영됐어요");
+      showToast("반영됐어요");
     }
-    saveState();
+    state.users[currentUser].restrictions = list;
+    saveLocal();
+    render();
+    try {
+      await fbReq(`/users/${currentUser}`, "PUT", { restrictions: list });
+      await syncRemote();
+    } catch (e) {
+      showToast("저장 오류 — 다시 시도해 주세요");
+    }
   }
 
-  function addCustomRestriction() {
+  async function addCustomRestriction() {
     ensureUser();
     const input = document.getElementById("customRestriction");
     const val = input.value.trim();
     if (!val) return;
-    const list = state.users[currentUser].restrictions;
+    const list = state.users[currentUser].restrictions || [];
     if (!list.includes(val)) list.push(val);
+    state.users[currentUser].restrictions = list;
     input.value = "";
-    showToast("무기명으로 추가됐어요");
-    saveState();
+    showToast("추가됐어요");
+    saveLocal();
+    render();
+    try {
+      await fbReq(`/users/${currentUser}`, "PUT", { restrictions: list });
+      await syncRemote();
+    } catch (e) {
+      showToast("저장 오류 — 다시 시도해 주세요");
+    }
   }
 
-  function toggleVote(restId) {
+  async function toggleVote(restId) {
     ensureUser();
     const r = state.restaurants.find(x => x.id === restId);
     if (!r) return;
     if (!r.votes) r.votes = [];
     const idx = r.votes.indexOf(currentUser);
-    if (idx >= 0) {
+    const adding = idx < 0;
+    if (adding) {
+      r.votes.push(currentUser);
+      showToast("투표 완료!");
+    } else {
       r.votes.splice(idx, 1);
       showToast("투표를 취소했어요");
-    } else {
-      r.votes.push(currentUser);
-      showToast("무기명 투표 완료!");
     }
-    saveState();
+    saveLocal();
+    render();
+    try {
+      if (adding) {
+        await fbReq(`/votes/${restId}/${currentUser}`, "PUT", true);
+      } else {
+        await fbReq(`/votes/${restId}/${currentUser}`, "DELETE");
+      }
+      await syncRemote();
+    } catch (e) {
+      showToast("저장 오류 — 다시 시도해 주세요");
+    }
   }
 
-  function deleteRestaurant(restId) {
-    if (!confirm("이 식당 후보를 삭제할까요?")) return;
+  async function deleteRestaurant(restId) {
+    const r = state.restaurants.find(x => x.id === restId);
+    if (!r || r.addedBy !== currentUser) return;
+    if (!confirm("내가 올린 이 식당 후보를 삭제할까요?")) return;
     state.restaurants = state.restaurants.filter(x => x.id !== restId);
     showToast("후보에서 삭제했어요");
-    saveState();
+    saveLocal();
+    render();
+    try {
+      await fbReq(`/customRestaurants/${restId}`, "DELETE");
+      await fbReq(`/votes/${restId}`, "DELETE");
+      await syncRemote();
+    } catch (e) {
+      showToast("삭제 오류 — 다시 시도해 주세요");
+    }
   }
 
   function parseNaverShare() {
@@ -687,7 +737,7 @@ https://naver.me/59NjuSgv" oninput="parseNaverShare()"></textarea>
     `).join("");
   }
 
-  function addRestaurant() {
+  async function addRestaurant() {
     const name = document.getElementById("restName").value.trim();
     const address = document.getElementById("restAddr").value.trim();
     const url = document.getElementById("restUrl").value.trim();
@@ -696,16 +746,16 @@ https://naver.me/59NjuSgv" oninput="parseNaverShare()"></textarea>
     if (!name) return alert("식당 이름을 입력해 주세요!");
 
     ensureUser();
-    state.restaurants.push({
-      id: "r_" + Date.now(),
+    const newRest = {
+      id: "r_" + Date.now() + "_" + Math.random().toString(36).slice(2, 6),
       name,
       address: address || "주소 미입력",
       url,
       categories: selectedNewCats.length ? [...selectedNewCats] : ["기타"],
       memo,
-      addedBy: "익명",
-      votes: [currentUser]
-    });
+      addedBy: currentUser
+    };
+    state.restaurants.push({ ...newRest, votes: [currentUser] });
 
     document.getElementById("naverPaste").value = "";
     document.getElementById("restName").value = "";
@@ -715,7 +765,15 @@ https://naver.me/59NjuSgv" oninput="parseNaverShare()"></textarea>
     selectedNewCats = [];
     renderNewCats();
     showToast("새 식당이 후보에 올라갔어요!");
-    saveState();
+    saveLocal();
+    render();
+    try {
+      await fbReq(`/customRestaurants/${newRest.id}`, "PUT", newRest);
+      await fbReq(`/votes/${newRest.id}/${currentUser}`, "PUT", true);
+      await syncRemote();
+    } catch (e) {
+      showToast("저장 오류 — 다시 시도해 주세요");
+    }
   }
 
   function escapeHtml(str) {
@@ -754,16 +812,29 @@ https://naver.me/59NjuSgv" oninput="parseNaverShare()"></textarea>
     });
     const resKeys = Object.keys(resCountMap);
     document.getElementById("restrictionSummary").innerHTML = resKeys.length
-      ? `<strong>🚫 우리 팀 못 먹는 음식 집계 (무기명):</strong><br>` + resKeys.map(k => `• <b>${escapeHtml(k)}</b>: ${resCountMap[k]}명`).join("<br>")
-      : `<strong>🚫 우리 팀 못 먹는 음식 집계 (무기명):</strong> 아직 등록된 내역이 없어요.`;
+      ? `<strong>🚫 못 먹는 음식 집계:</strong><br>` + resKeys.map(k => `• <b>${escapeHtml(k)}</b>: ${resCountMap[k]}명`).join("<br>")
+      : `<strong>🚫 못 먹는 음식 집계:</strong> 아직 등록된 내역이 없어요.`;
 
     const sorted = [...(state.restaurants || [])].sort((a, b) => (b.votes || []).length - (a.votes || []).length);
+    const totalVotes = sorted.reduce((acc, r) => acc + (r.votes || []).length, 0);
+    document.getElementById("summaryTotalVotes").textContent = `총 ${totalVotes}표`;
+    const votedOnes = sorted.filter(r => (r.votes || []).length > 0);
+    document.getElementById("liveSummaryList").innerHTML = votedOnes.length
+      ? votedOnes.map((r, i) => `
+          <div style="display:flex; justify-content:space-between; align-items:center; padding:4px 0; ${i === 0 ? 'font-weight:700; color:#191f28;' : ''}">
+            <span>${i === 0 ? '👑 ' : `${i + 1}. `}${escapeHtml(r.name)}</span>
+            <span style="color:var(--primary); font-weight:700;">${(r.votes || []).length}표</span>
+          </div>
+        `).join("")
+      : `아직 투표가 시작되지 않았어요. 아래에서 마음에 드는 식당을 눌러 주세요!`;
+
     const maxVotes = Math.max(1, ...sorted.map(r => (r.votes || []).length));
     document.getElementById("restaurantCount").textContent = `총 ${sorted.length}곳`;
 
     document.getElementById("restaurantList").innerHTML = sorted.map((r, idx) => {
       const votes = r.votes || [];
       const votedByMe = votes.includes(currentUser);
+      const isMine = r.addedBy === currentUser;
       const conflicts = [];
       (r.categories || []).forEach(cat => {
         const match = CATEGORY_OPTIONS.find(o => o.id === cat);
@@ -785,7 +856,7 @@ https://naver.me/59NjuSgv" oninput="parseNaverShare()"></textarea>
               </div>
               <div class="rest-addr">${escapeHtml(r.address)}</div>
             </div>
-            ${r.addedBy !== "기본 추천" ? `<button type="button" class="del-btn" onclick="deleteRestaurant('${r.id}')">삭제</button>` : ""}
+            ${isMine ? `<button type="button" class="del-btn" onclick="deleteRestaurant('${r.id}')">내가 올린 식당 삭제</button>` : ""}
           </div>
           ${r.memo ? `<div class="rest-memo">${escapeHtml(r.memo)}</div>` : ""}
           ${r.url ? `<a class="map-link" href="${escapeHtml(r.url)}" target="_blank" rel="noopener">📍 지도에서 보기 ↗</a>` : ""}
@@ -807,7 +878,7 @@ https://naver.me/59NjuSgv" oninput="parseNaverShare()"></textarea>
   renderNewCats();
   render();
   syncRemote();
-  if (SHARED_API_URL) setInterval(syncRemote, 5000);
+  setInterval(syncRemote, 3500);
 </script>
 </body>
 </html>
