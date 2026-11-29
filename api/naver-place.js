@@ -105,17 +105,25 @@ module.exports = async (req, res) => {
     const roadAddress = decodeUnicode((addrMatch && addrMatch[1]) || "");
 
     const menuItems = extractMenuItems(html);
-    const menuMatches = menuItems.map(it => it.name).slice(0, 4);
-    const meaningfulMenus = menuItems.filter(it => !/세트\d*$/i.test(it.name));
-    const displayMenus = (meaningfulMenus.length ? meaningfulMenus : menuItems).slice(0, 3).map(it => it.name);
 
-    // 가격대 추출 (예: 2~4만 원대)
-    const prices = menuItems
-      .map(it => {
-        const m = String(it.price || "").replace(/,/g, "").match(/(\d+)/);
-        return m ? parseInt(m[1], 10) : 0;
-      })
-      .filter(p => p >= 5000 && p <= 500000);
+    // 메뉴가 아닌 안내문구·이용요금 항목은 요약에서 제외
+    const NOISE_MENU = /(습니다|합니다|됩니다|입니다|해주세요|품절|문의|확인|콜키지|노쇼|예약금|최소주문|포장|배달|취식|개별결제|주차|대관료)/;
+    const realMenus = menuItems.filter(it => it.name.length <= 22 && !NOISE_MENU.test(it.name) && !/[.?!]$/.test(it.name));
+    const menuPool = realMenus.length ? realMenus : menuItems;
+    const menuMatches = menuPool.map(it => it.name).slice(0, 4);
+    const meaningfulMenus = menuPool.filter(it => !/세트\d*$/i.test(it.name));
+    const displayMenus = (meaningfulMenus.length ? meaningfulMenus : menuPool).slice(0, 3).map(it => it.name);
+
+    // 가격대 추출 (예: 2~4만 원대) — "59,000~135,000원" 같은 범위 표기는 양끝 모두 반영
+    const prices = [];
+    menuPool.forEach(it => {
+      const raw = String(it.price || "").replace(/,/g, "");
+      if (!raw || /변동|무료|문의/.test(raw)) return;
+      (raw.match(/\d{4,6}/g) || []).forEach(x => {
+        const v = parseInt(x, 10);
+        if (v >= 8000 && v <= 500000) prices.push(v);
+      });
+    });
     let priceRangeText = "";
     if (prices.length) {
       const minMan = Math.floor(Math.min(...prices) / 10000) || 1;
@@ -152,8 +160,9 @@ module.exports = async (req, res) => {
     const parkingConv = allConv.find(c => /주차|발렛/.test(c));
     if (parkingConv) extraParts.push(parkingConv);
     const microMatch = html.match(/"microReviews":\["([^"]+)"/);
-    if (microMatch && !parkingConv) {
-      extraParts.push(decodeUnicode(microMatch[1]));
+    if (microMatch) {
+      const micro = decodeUnicode(microMatch[1]).trim();
+      if (micro && !extraParts.includes(micro)) extraParts.push(micro);
     }
 
     const mappedCategories = mapNaverCategory(rawCategory, `${name} ${menuMatches.join(" ")}`);
