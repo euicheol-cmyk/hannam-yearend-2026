@@ -17,7 +17,7 @@ function getMeta(html, prop) {
 function mapNaverCategory(rawCat, text) {
   const src = `${rawCat || ""} ${text || ""}`.toLowerCase();
   const mapped = [];
-  if (/회|수산|초밥|스시|오마카세|참치|해물|생선|조개|대게|일식|이자카야|요리주점|오뎅|사시미/.test(src)) {
+  if (/회|수산|초밥|스시|오마카세|참치|해물|생선|조개|대게|게요리|크랩|랍스터|새우|일식|이자카야|요리주점|오뎅|사시미/.test(src)) {
     mapped.push("해산물/회");
   }
   if (/주점|이자카야|호프|포차|바\b|펍|와인|사케|막걸리/.test(src)) {
@@ -105,15 +105,26 @@ module.exports = async (req, res) => {
     const roadAddress = decodeUnicode((addrMatch && addrMatch[1]) || "");
 
     const menuItems = extractMenuItems(html);
-    const menuMatches = menuItems.map(it => it.name).slice(0, 4);
-    const menuWithPrice = menuItems.slice(0, 4).map(it => (it.price ? `${it.name} ${it.price}` : it.name));
+    const menuMatches = menuItems.map(it => it.name).slice(0, 3);
+    const pricedItems = menuItems.filter(it => it.price && !/변동|무료/.test(it.price));
+    const topMenus = (pricedItems.length ? pricedItems : menuItems).slice(0, 2);
+    const menuWithPrice = topMenus.map(it => (it.price ? `${it.name} ${it.price}` : it.name));
+
+    const convMatch = html.match(/"conveniences":\[([^\]]*)\]/);
+    const conveniences = convMatch
+      ? [...convMatch[1].matchAll(/"([^"]+)"/g)]
+          .map(m => decodeUnicode(m[1]))
+          .filter(c => /단체|룸|대관|예약|주차|발렛|콜키지/.test(c))
+          .slice(0, 3)
+      : [];
 
     const mappedCategories = mapNaverCategory(rawCategory, `${name} ${menuMatches.join(" ")}`);
     const categories = mappedCategories.length ? mappedCategories : (rawCategory ? [rawCategory] : ["기타"]);
 
     const memoParts = [];
-    if (rawCategory) memoParts.push(rawCategory);
-    if (ogDesc) memoParts.push(ogDesc);
+    if (conveniences.length) memoParts.push(conveniences.join("·"));
+    if (menuWithPrice.length) memoParts.push(menuWithPrice.join(" / "));
+    if (!memoParts.length && rawCategory) memoParts.push(rawCategory);
 
     return res.status(200).json({
       ok: true,
@@ -122,8 +133,8 @@ module.exports = async (req, res) => {
       categories,
       address: roadAddress,
       menus: menuMatches,
-      menuItems: menuItems.slice(0, 6),
-      menuText: menuWithPrice.join(" · "),
+      menuItems: menuItems.slice(0, 4),
+      menuText: menuWithPrice.join(" / "),
       description: ogDesc,
       memo: memoParts.join(" · "),
       url: rawUrl,

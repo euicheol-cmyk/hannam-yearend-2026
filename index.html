@@ -460,7 +460,7 @@ https://naver.me/59NjuSgv" oninput="parseNaverShare()"></textarea>
     <div class="helper">네이버 지도 링크만 붙여넣어도 실제 업종·대표메뉴·리뷰·주소가 자동으로 채워져요!</div>
     <div id="autoDetectPreview" style="display:none; margin-top:8px; padding:10px 12px; border-radius:10px; background:#f8fafc; font-size:13px; color:#333d4b;"></div>
 
-    <button type="button" class="btn-primary" style="width:100%; margin-top:12px;" onclick="addRestaurant()">바로 투표 후보에 올리기</button>
+    <button type="button" id="addRestBtn" class="btn-primary" style="width:100%; margin-top:12px;" onclick="addRestaurant()">바로 투표 후보에 올리기</button>
 
     <details style="margin-top:12px;">
       <summary style="font-size:12px; font-weight:600; color:var(--sub); cursor:pointer; user-select:none;">직접 입력 / 카테고리·메모 수정 (선택)</summary>
@@ -799,8 +799,7 @@ https://naver.me/59NjuSgv" oninput="parseNaverShare()"></textarea>
         if (info && info.ok) {
           if (info.name) document.getElementById("restName").value = info.name;
           if (info.address) document.getElementById("restAddr").value = info.address;
-          const fullMemo = [info.memo, info.menuText ? `대표메뉴: ${info.menuText}` : ""].filter(Boolean).join(" · ");
-          if (fullMemo) document.getElementById("restMemo").value = fullMemo;
+          if (info.memo) document.getElementById("restMemo").value = info.memo;
           if (Array.isArray(info.categories) && info.categories.length) {
             selectedNewCats = info.categories;
             renderNewCats();
@@ -809,9 +808,6 @@ https://naver.me/59NjuSgv" oninput="parseNaverShare()"></textarea>
             `✅ <b>${escapeHtml(info.name || nameVal)}</b>` +
             (info.rawCategory ? ` <span class="tag">${escapeHtml(info.rawCategory)}</span>` : "") +
             (info.address ? `<br><span style="color:var(--sub); font-size:12px;">${escapeHtml(info.address)}</span>` : "") +
-            ((info.menuText || (info.menus && info.menus.length))
-              ? `<br><span style="font-size:12px;">🍽 ${escapeHtml(info.menuText || info.menus.join(" · "))}</span>`
-              : "") +
             (info.memo ? `<br><span style="color:var(--primary); font-size:12px; font-weight:600;">${escapeHtml(info.memo)}</span>` : "");
           return info;
         }
@@ -873,47 +869,68 @@ https://naver.me/59NjuSgv" oninput="parseNaverShare()"></textarea>
     `).join("");
   }
 
+  let isAddingRest = false;
+
   async function addRestaurant() {
-    if (pendingNaverPromise) {
-      showToast("네이버 지도 정보를 불러오는 중이에요...");
-      await pendingNaverPromise;
-    }
-    const name = document.getElementById("restName").value.trim();
-    const address = document.getElementById("restAddr").value.trim();
-    const url = document.getElementById("restUrl").value.trim();
-    const memo = document.getElementById("restMemo").value.trim();
+    if (isAddingRest) return;
+    isAddingRest = true;
+    const btn = document.getElementById("addRestBtn");
+    const pasteEl = document.getElementById("naverPaste");
+    const origBtnText = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = "⏳ 정보 불러오는 중...";
+    pasteEl.disabled = true;
 
-    if (!name) return alert("식당 이름을 입력해 주세요!");
-
-    ensureUser();
-    const newRest = {
-      id: "r_" + Date.now() + "_" + Math.random().toString(36).slice(2, 6),
-      name,
-      address: address || "주소 미입력",
-      url,
-      categories: selectedNewCats.length ? [...selectedNewCats] : ["기타"],
-      memo,
-      addedBy: currentUser
-    };
-    state.restaurants.push({ ...newRest, votes: [currentUser] });
-
-    document.getElementById("naverPaste").value = "";
-    document.getElementById("autoDetectPreview").style.display = "none";
-    document.getElementById("restName").value = "";
-    document.getElementById("restAddr").value = "";
-    document.getElementById("restUrl").value = "";
-    document.getElementById("restMemo").value = "";
-    selectedNewCats = [];
-    renderNewCats();
-    showToast("새 식당이 후보에 올라갔어요!");
-    saveLocal();
-    render();
     try {
+      if (pendingNaverPromise) {
+        await pendingNaverPromise;
+      }
+      const name = document.getElementById("restName").value.trim();
+      const address = document.getElementById("restAddr").value.trim();
+      const url = document.getElementById("restUrl").value.trim();
+      const memo = document.getElementById("restMemo").value.trim();
+
+      if (!name) {
+        alert("식당 이름이나 네이버 지도 링크를 입력해 주세요!");
+        return;
+      }
+
+      btn.textContent = "⏳ 후보에 올리는 중...";
+      ensureUser();
+      const newRest = {
+        id: "r_" + Date.now() + "_" + Math.random().toString(36).slice(2, 6),
+        name,
+        address: address || "주소 미입력",
+        url,
+        categories: selectedNewCats.length ? [...selectedNewCats] : ["기타"],
+        memo,
+        addedBy: currentUser
+      };
+      state.restaurants.push({ ...newRest, votes: [currentUser] });
+
+      pasteEl.value = "";
+      document.getElementById("autoDetectPreview").style.display = "none";
+      document.getElementById("restName").value = "";
+      document.getElementById("restAddr").value = "";
+      document.getElementById("restUrl").value = "";
+      document.getElementById("restMemo").value = "";
+      selectedNewCats = [];
+      renderNewCats();
+      showToast("새 식당이 후보에 올라갔어요!");
+      saveLocal();
+      render();
+      document.getElementById("restaurantList").scrollIntoView({ behavior: "smooth", block: "start" });
+
       await fbReq(`/customRestaurants/${newRest.id}`, "PUT", newRest);
       await fbReq(`/votes/${newRest.id}/${currentUser}`, "PUT", true);
       await syncRemote();
     } catch (e) {
       showToast("저장 오류 — 다시 시도해 주세요");
+    } finally {
+      isAddingRest = false;
+      btn.disabled = false;
+      btn.textContent = origBtnText;
+      pasteEl.disabled = false;
     }
   }
 
