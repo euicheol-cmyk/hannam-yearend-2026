@@ -919,7 +919,8 @@ https://naver.me/59NjuSgv" oninput="parseNaverShare()"></textarea>
       state.restaurants = state.restaurants.filter(r => r.id !== tempId);
       const name = document.getElementById("restName").value.trim();
       const address = document.getElementById("restAddr").value.trim();
-      const url = document.getElementById("restUrl").value.trim();
+      const rawUrlMatch = rawPaste.match(/https?:\/\/\S+/);
+      const url = document.getElementById("restUrl").value.trim() || (rawUrlMatch ? rawUrlMatch[0] : "");
       const memo = document.getElementById("restMemo").value.trim();
 
       if (!name) {
