@@ -1072,7 +1072,7 @@ https://naver.me/59NjuSgv" oninput="parseNaverShare()"></textarea>
             ${isMine ? `<button type="button" class="del-btn" onclick="deleteRestaurant('${r.id}')">내가 올린 식당 삭제</button>` : ""}
           </div>
           ${r.memo ? `<div class="rest-memo">${escapeHtml(r.memo)}</div>` : ""}
-          ${r.url ? `<a class="map-link" href="${escapeHtml(r.url)}" target="_blank" rel="noopener">📍 지도에서 보기 ↗</a>` : ""}
+          ${!String(r.id).startsWith("temp_") ? `<a class="map-link" href="${escapeHtml(r.url || `https://m.map.naver.com/search2/search.naver?query=${encodeURIComponent(r.name)}`)}" target="_blank" rel="noopener">📍 지도에서 보기 ↗</a>` : ""}
           ${conflicts.length ? `<div class="warn-banner">⚠️ ${escapeHtml(conflicts.join(" / "))}</div>` : ""}
           <div class="vote-bar-wrap"><div class="vote-bar-fill" style="width:${barWidth}%"></div></div>
           <div class="rest-bottom">
