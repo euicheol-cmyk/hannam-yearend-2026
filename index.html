@@ -253,8 +253,8 @@
   <div class="header">
     <div class="header-top">
       <div>
-        <h1>🥂 2026 한남동 송년회 투표</h1>
-        <p>12월 12일(토) 저녁 · 총 13명 · 단독 룸 필수</p>
+        <h1>🥂 2026 한남동 송년회 무기명 투표</h1>
+        <p>12월 12일(토) 저녁 · 총 13명 · 단독 룸 필수 · 완전 무기명</p>
       </div>
       <div class="badge-count" id="participantCount">0 / 13명 참여</div>
     </div>
@@ -262,20 +262,15 @@
     <div class="sync-status" id="syncStatus">로컬 미리보기 모드 (공개 DB 연결 시 13명 실시간 동기화)</div>
   </div>
 
-  <!-- 1. 내 이름 & 못 먹는 음식 등록 -->
+  <!-- 1. 못 먹는 음식 체크 (무기명) -->
   <div class="card">
     <div class="card-title">
-      <span>1. 내 이름 & 못 먹는 음식 체크</span>
-      <span id="currentUserBadge" style="font-size:12px; color:var(--primary);"></span>
+      <span>1. 못 먹는 음식 체크 (무기명)</span>
+      <span id="currentUserBadge" style="font-size:12px; color:var(--primary);">누구나 바로 체크 가능</span>
     </div>
-    <div class="row" style="align-items:center;">
-      <input type="text" id="nameInput" placeholder="이름을 입력하세요 (예: 의철)" style="flex:1; min-width:160px;" />
-      <button class="btn-primary" onclick="selectOrCreateUser()">입장 / 선택</button>
-    </div>
-    <div class="chip-group" id="userList" style="margin-top:10px;"></div>
 
-    <div id="restrictionSection" style="display:none; margin-top:14px; padding-top:14px; border-top:1px solid var(--border);">
-      <div style="font-size:13px; font-weight:600;">못 먹거나 피해야 하는 음식이 있나요? (중복 선택)</div>
+    <div id="restrictionSection">
+      <div style="font-size:13px; color:var(--sub);">못 먹거나 피해야 하는 음식이 있으면 선택해 주세요. 누가 골랐는지는 표시되지 않아요.</div>
       <div class="chip-group" id="restrictionChips"></div>
       <div class="row" style="margin-top:8px;">
         <input type="text" id="customRestriction" placeholder="기타 못 먹는 음식 직접 입력 (예: 고수, 땅콩)" style="flex:1;" />
@@ -291,7 +286,7 @@
   <!-- 2. 식당 투표 목록 -->
   <div class="card">
     <div class="card-title">
-      <span>2. 송년회 식당 투표 (복수 선택 가능)</span>
+      <span>2. 송년회 식당 투표 (무기명 · 복수 선택)</span>
       <span style="font-size:12px; color:var(--sub);" id="restaurantCount"></span>
     </div>
     <div id="restaurantList"></div>
@@ -398,9 +393,24 @@ https://naver.me/59NjuSgv" oninput="parseNaverShare()"></textarea>
     ]
   };
 
+  function getAnonId() {
+    let id = localStorage.getItem("hannam_anon_id");
+    if (!id) {
+      id = "anon_" + Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
+      localStorage.setItem("hannam_anon_id", id);
+    }
+    return id;
+  }
+
   let state = loadLocal();
-  let currentUser = localStorage.getItem("hannam_me") || "";
+  const currentUser = getAnonId();
   let selectedNewCats = [];
+
+  function ensureUser() {
+    if (!state.users[currentUser]) {
+      state.users[currentUser] = { restrictions: [] };
+    }
+  }
 
   function loadLocal() {
     try {
@@ -442,29 +452,8 @@ https://naver.me/59NjuSgv" oninput="parseNaverShare()"></textarea>
     } catch (e) {}
   }
 
-  function selectOrCreateUser() {
-    const raw = document.getElementById("nameInput").value.trim();
-    if (!raw) return alert("이름을 입력해 주세요!");
-    if (!state.users[raw] && Object.keys(state.users).length >= 13) {
-      return alert("이미 13명이 모두 등록되었어요! 아래 이름 중 본인 이름을 눌러 선택해 주세요.");
-    }
-    if (!state.users[raw]) {
-      state.users[raw] = { restrictions: [] };
-    }
-    currentUser = raw;
-    localStorage.setItem("hannam_me", currentUser);
-    document.getElementById("nameInput").value = "";
-    saveState();
-  }
-
-  function pickUser(name) {
-    currentUser = name;
-    localStorage.setItem("hannam_me", currentUser);
-    render();
-  }
-
   function toggleRestriction(item) {
-    if (!currentUser) return alert("먼저 이름을 입력해 입장해 주세요!");
+    ensureUser();
     const list = state.users[currentUser].restrictions;
     const idx = list.indexOf(item);
     if (idx >= 0) list.splice(idx, 1);
@@ -473,7 +462,7 @@ https://naver.me/59NjuSgv" oninput="parseNaverShare()"></textarea>
   }
 
   function addCustomRestriction() {
-    if (!currentUser) return alert("먼저 이름을 입력해 입장해 주세요!");
+    ensureUser();
     const val = document.getElementById("customRestriction").value.trim();
     if (!val) return;
     const list = state.users[currentUser].restrictions;
@@ -483,7 +472,7 @@ https://naver.me/59NjuSgv" oninput="parseNaverShare()"></textarea>
   }
 
   function toggleVote(restId) {
-    if (!currentUser) return alert("먼저 위에서 본인 이름을 입력해 입장해 주세요!");
+    ensureUser();
     const r = state.restaurants.find(x => x.id === restId);
     if (!r) return;
     const idx = r.votes.indexOf(currentUser);
@@ -547,9 +536,10 @@ https://naver.me/59NjuSgv" oninput="parseNaverShare()"></textarea>
       url,
       categories: selectedNewCats.length ? [...selectedNewCats] : ["기타"],
       memo,
-      addedBy: currentUser || "익명",
-      votes: currentUser ? [currentUser] : []
+      addedBy: "익명",
+      votes: [currentUser]
     });
+    ensureUser();
 
     document.getElementById("naverPaste").value = "";
     document.getElementById("restName").value = "";
@@ -562,61 +552,51 @@ https://naver.me/59NjuSgv" oninput="parseNaverShare()"></textarea>
   }
 
   function render() {
-    const userNames = Object.keys(state.users);
-    const count = userNames.length;
+    // 실제 참여한 익명 인원 수 (투표했거나 못 먹는 음식을 체크한 사람)
+    const activeSet = new Set();
+    Object.keys(state.users).forEach(u => {
+      if ((state.users[u].restrictions || []).length > 0) activeSet.add(u);
+    });
+    state.restaurants.forEach(r => {
+      (r.votes || []).forEach(v => activeSet.add(v));
+    });
+    const count = activeSet.size;
     document.getElementById("participantCount").textContent = `${count} / 13명 참여`;
     document.getElementById("progressFill").style.width = `${Math.min(100, (count / 13) * 100)}%`;
 
-    document.getElementById("currentUserBadge").textContent = currentUser ? `현재: ${currentUser}` : "이름을 선택해 주세요";
-
-    // 참여자 목록
-    document.getElementById("userList").innerHTML = userNames.map(name => `
-      <span class="user-pill ${name === currentUser ? 'me' : ''}" onclick="pickUser('${name.replace(/'/g, "\\'")}')">
-        ${name} ${state.users[name].restrictions.length ? `(${state.users[name].restrictions.length})` : ''}
-      </span>
+    const myRes = (state.users[currentUser] && state.users[currentUser].restrictions) || [];
+    const customOnes = myRes.filter(x => !RESTRICTION_OPTIONS.some(o => o.id === x));
+    const allOpts = [
+      ...RESTRICTION_OPTIONS,
+      ...customOnes.map(x => ({ id: x, label: `🚫 ${x}` }))
+    ];
+    document.getElementById("restrictionChips").innerHTML = allOpts.map(opt => `
+      <span class="chip ${myRes.includes(opt.id) ? 'active' : ''}" onclick="toggleRestriction('${opt.id.replace(/'/g, "\\'")}')">${opt.label}</span>
     `).join("");
 
-    // 내 못 먹는 음식 선택 영역
-    const resSec = document.getElementById("restrictionSection");
-    if (currentUser && state.users[currentUser]) {
-      resSec.style.display = "block";
-      const myRes = state.users[currentUser].restrictions;
-      const customOnes = myRes.filter(x => !RESTRICTION_OPTIONS.some(o => o.id === x));
-      const allOpts = [
-        ...RESTRICTION_OPTIONS,
-        ...customOnes.map(x => ({ id: x, label: `🚫 ${x}` }))
-      ];
-      document.getElementById("restrictionChips").innerHTML = allOpts.map(opt => `
-        <span class="chip ${myRes.includes(opt.id) ? 'active' : ''}" onclick="toggleRestriction('${opt.id.replace(/'/g, "\\'")}')">${opt.label}</span>
-      `).join("");
-    } else {
-      resSec.style.display = "none";
-    }
-
-    // 전체 못 먹는 음식 집계
-    const resMap = {};
-    userNames.forEach(u => {
-      state.users[u].restrictions.forEach(r => {
-        if (!resMap[r]) resMap[r] = [];
-        resMap[r].push(u);
+    // 전체 못 먹는 음식 집계 (인원 수만 표시, 이름 미표시)
+    const resCountMap = {};
+    Object.keys(state.users).forEach(u => {
+      (state.users[u].restrictions || []).forEach(r => {
+        resCountMap[r] = (resCountMap[r] || 0) + 1;
       });
     });
-    const resKeys = Object.keys(resMap);
+    const resKeys = Object.keys(resCountMap);
     document.getElementById("restrictionSummary").innerHTML = resKeys.length
-      ? `<strong>🚫 우리 팀 못 먹는 음식 집계:</strong><br>` + resKeys.map(k => `• <b>${k}</b>: ${resMap[k].join(", ")} (${resMap[k].length}명)`).join("<br>")
-      : `<strong>🚫 우리 팀 못 먹는 음식 집계:</strong> 아직 등록된 내역이 없어요.`;
+      ? `<strong>🚫 우리 팀 못 먹는 음식 집계 (무기명):</strong><br>` + resKeys.map(k => `• <b>${k}</b>: ${resCountMap[k]}명`).join("<br>")
+      : `<strong>🚫 우리 팀 못 먹는 음식 집계 (무기명):</strong> 아직 등록된 내역이 없어요.`;
 
     // 식당 목록 (득표순)
     const sorted = [...state.restaurants].sort((a, b) => b.votes.length - a.votes.length);
     document.getElementById("restaurantCount").textContent = `총 ${sorted.length}곳`;
 
     document.getElementById("restaurantList").innerHTML = sorted.map(r => {
-      const votedByMe = currentUser && r.votes.includes(currentUser);
+      const votedByMe = r.votes.includes(currentUser);
       const conflicts = [];
       (r.categories || []).forEach(cat => {
         const match = CATEGORY_OPTIONS.find(o => o.id === cat);
-        if (match && match.conflict && resMap[match.conflict]) {
-          conflicts.push(`${match.conflict} 못 먹는 분: ${resMap[match.conflict].join(", ")}`);
+        if (match && match.conflict && resCountMap[match.conflict]) {
+          conflicts.push(`${match.conflict} 못 먹는 분 ${resCountMap[match.conflict]}명 있음`);
         }
       });
 
@@ -637,7 +617,7 @@ https://naver.me/59NjuSgv" oninput="parseNaverShare()"></textarea>
           ${conflicts.length ? `<div class="warn-banner">⚠️ ${conflicts.join(" / ")}</div>` : ""}
           <div class="rest-bottom">
             <div class="voters">
-              ${r.votes.length ? `👍 ${r.votes.length}표 · ${r.votes.join(", ")}` : `아직 투표가 없어요`}
+              ${r.votes.length ? `👍 현재 ${r.votes.length}표` : `아직 투표가 없어요`}
             </div>
             <button class="vote-btn ${votedByMe ? 'active' : ''}" onclick="toggleVote('${r.id}')">
               ${votedByMe ? '✓ 투표함' : '👍 투표하기'} (${r.votes.length})
