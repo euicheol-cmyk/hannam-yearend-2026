@@ -182,7 +182,7 @@ module.exports = async (req, res) => {
       description: ogDesc,
       memo: memoParts.join(" · "),
       url: rawUrl,
-      placeUrl: ogUrl
+      placeUrl: ogUrl ? ogUrl.replace(/\/home(\?.*)?$/, "/location") : ""
     });
   } catch (err) {
     return res.status(500).json({ ok: false, error: err.message || "조회 실패" });
