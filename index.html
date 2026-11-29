@@ -873,13 +873,24 @@ https://naver.me/59NjuSgv" oninput="parseNaverShare()"></textarea>
 
   async function addRestaurant() {
     if (isAddingRest) return;
-    isAddingRest = true;
     const btn = document.getElementById("addRestBtn");
     const pasteEl = document.getElementById("naverPaste");
+    const hasInput = pasteEl.value.trim() || document.getElementById("restName").value.trim();
+    if (!hasInput) {
+      alert("식당 이름이나 네이버 지도 링크를 입력해 주세요!");
+      return;
+    }
+
+    isAddingRest = true;
     const origBtnText = btn.textContent;
     btn.disabled = true;
-    btn.textContent = "⏳ 정보 불러오는 중...";
+    btn.style.opacity = "0.55";
+    btn.style.pointerEvents = "none";
+    btn.textContent = "⏳ 등록 중...";
+    // 누르자마자 입력칸은 즉시 비워서 중복 클릭 혼동 방지
+    pasteEl.value = "";
     pasteEl.disabled = true;
+    document.getElementById("autoDetectPreview").style.display = "none";
 
     try {
       if (pendingNaverPromise) {
@@ -895,7 +906,6 @@ https://naver.me/59NjuSgv" oninput="parseNaverShare()"></textarea>
         return;
       }
 
-      btn.textContent = "⏳ 후보에 올리는 중...";
       ensureUser();
       const newRest = {
         id: "r_" + Date.now() + "_" + Math.random().toString(36).slice(2, 6),
@@ -908,8 +918,6 @@ https://naver.me/59NjuSgv" oninput="parseNaverShare()"></textarea>
       };
       state.restaurants.push({ ...newRest, votes: [currentUser] });
 
-      pasteEl.value = "";
-      document.getElementById("autoDetectPreview").style.display = "none";
       document.getElementById("restName").value = "";
       document.getElementById("restAddr").value = "";
       document.getElementById("restUrl").value = "";
@@ -929,6 +937,8 @@ https://naver.me/59NjuSgv" oninput="parseNaverShare()"></textarea>
     } finally {
       isAddingRest = false;
       btn.disabled = false;
+      btn.style.opacity = "";
+      btn.style.pointerEvents = "";
       btn.textContent = origBtnText;
       pasteEl.disabled = false;
     }
