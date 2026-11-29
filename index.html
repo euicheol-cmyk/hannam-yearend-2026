@@ -780,10 +780,47 @@ https://naver.me/59NjuSgv" oninput="parseNaverShare()"></textarea>
   }
 
   let naverFetchSeq = 0;
+  let pendingNaverPromise = null;
+
+  async function fetchNaverInfo(extractedUrl, nameVal) {
+    const seq = ++naverFetchSeq;
+    const preview = document.getElementById("autoDetectPreview");
+    preview.innerHTML = `🔍 네이버 지도에서 실제 업종·메뉴·정보를 불러오는 중...`;
+    preview.style.display = "block";
+
+    const apiOrigin = location.hostname.endsWith("vercel.app") ? "" : "https://hannam-yearend-2026.vercel.app";
+    try {
+      const res = await fetch(`${apiOrigin}/api/naver-place?url=${encodeURIComponent(extractedUrl)}`);
+      if (seq !== naverFetchSeq) return null;
+      if (res.ok) {
+        const info = await res.json();
+        if (info && info.ok) {
+          if (info.name) document.getElementById("restName").value = info.name;
+          if (info.address) document.getElementById("restAddr").value = info.address;
+          const fullMemo = [info.memo, info.menuText ? `대표메뉴: ${info.menuText}` : ""].filter(Boolean).join(" · ");
+          if (fullMemo) document.getElementById("restMemo").value = fullMemo;
+          if (Array.isArray(info.categories) && info.categories.length) {
+            selectedNewCats = info.categories;
+            renderNewCats();
+          }
+          preview.innerHTML =
+            `✅ <b>${escapeHtml(info.name || nameVal)}</b>` +
+            (info.rawCategory ? ` <span class="tag">${escapeHtml(info.rawCategory)}</span>` : "") +
+            (info.address ? `<br><span style="color:var(--sub); font-size:12px;">${escapeHtml(info.address)}</span>` : "") +
+            ((info.menuText || (info.menus && info.menus.length))
+              ? `<br><span style="font-size:12px;">🍽 ${escapeHtml(info.menuText || info.menus.join(" · "))}</span>`
+              : "") +
+            (info.memo ? `<br><span style="color:var(--primary); font-size:12px; font-weight:600;">${escapeHtml(info.memo)}</span>` : "");
+          return info;
+        }
+      }
+    } catch (e) {}
+    return null;
+  }
 
   async function parseNaverShare() {
     const text = document.getElementById("naverPaste").value;
-    const lines = text.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+    const lines = text.split(/\r?\n/).map(l => l.trim()).filter(l => l && !/^\[.*\]$/.test(l));
     const preview = document.getElementById("autoDetectPreview");
     if (!lines.length) {
       preview.style.display = "none";
@@ -806,36 +843,10 @@ https://naver.me/59NjuSgv" oninput="parseNaverShare()"></textarea>
     renderNewCats();
 
     if (extractedUrl && /naver\.me|place\.naver\.com|map\.naver\.com/i.test(extractedUrl)) {
-      const seq = ++naverFetchSeq;
-      preview.innerHTML = `🔍 네이버 지도에서 실제 업종·메뉴·정보를 불러오는 중...`;
-      preview.style.display = "block";
-
-      const apiOrigin = location.hostname.endsWith("vercel.app") ? "" : "https://hannam-yearend-2026.vercel.app";
-      try {
-        const res = await fetch(`${apiOrigin}/api/naver-place?url=${encodeURIComponent(extractedUrl)}`);
-        if (seq !== naverFetchSeq) return;
-        if (res.ok) {
-          const info = await res.json();
-          if (info && info.ok) {
-            if (info.name) document.getElementById("restName").value = info.name;
-            if (info.address) document.getElementById("restAddr").value = info.address;
-            if (info.memo) document.getElementById("restMemo").value = info.memo;
-            if (Array.isArray(info.categories) && info.categories.length) {
-              selectedNewCats = info.categories;
-              renderNewCats();
-            }
-            preview.innerHTML =
-              `✅ <b>${escapeHtml(info.name || nameVal)}</b>` +
-              (info.rawCategory ? ` <span class="tag">${escapeHtml(info.rawCategory)}</span>` : "") +
-              (info.address ? `<br><span style="color:var(--sub); font-size:12px;">${escapeHtml(info.address)}</span>` : "") +
-              ((info.menuText || (info.menus && info.menus.length))
-                ? `<br><span style="font-size:12px;">🍽 ${escapeHtml(info.menuText || info.menus.join(" · "))}</span>`
-                : "") +
-              (info.memo ? `<br><span style="color:var(--primary); font-size:12px; font-weight:600;">${escapeHtml(info.memo)}</span>` : "");
-            return;
-          }
-        }
-      } catch (e) {}
+      pendingNaverPromise = fetchNaverInfo(extractedUrl, nameVal);
+      const info = await pendingNaverPromise;
+      pendingNaverPromise = null;
+      if (info) return;
     }
 
     if (nameVal) {
@@ -861,6 +872,10 @@ https://naver.me/59NjuSgv" oninput="parseNaverShare()"></textarea>
   }
 
   async function addRestaurant() {
+    if (pendingNaverPromise) {
+      showToast("네이버 지도 정보를 불러오는 중이에요...");
+      await pendingNaverPromise;
+    }
     const name = document.getElementById("restName").value.trim();
     const address = document.getElementById("restAddr").value.trim();
     const url = document.getElementById("restUrl").value.trim();

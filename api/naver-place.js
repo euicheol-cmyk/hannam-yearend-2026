@@ -81,8 +81,8 @@ module.exports = async (req, res) => {
     let finalUrl = resp.url || rawUrl;
     let html = await resp.text();
 
-    // PC map.naver.com URL인 경우 m.place.naver.com/place/{id}/home 으로 재조회
-    const placeIdMatch = finalUrl.match(/\/(?:place|restaurant|cafe|bar)\/(\d+)/) || html.match(/\/(?:place|restaurant|cafe|bar)\/(\d+)/);
+    // PC map.naver.com URL 또는 앱 공유(pinId=) 링크인 경우 m.place.naver.com/place/{id}/home 으로 재조회
+    const placeIdMatch = finalUrl.match(/(?:\/(?:place|restaurant|cafe|bar)\/|pinId=)(\d+)/) || html.match(/(?:\/(?:place|restaurant|cafe|bar)\/|pinId=)(\d+)/);
     if (placeIdMatch && !finalUrl.includes("m.place.naver.com")) {
       const mUrl = `https://m.place.naver.com/place/${placeIdMatch[1]}/home`;
       const resp2 = await fetch(mUrl, { redirect: "follow", headers: { "User-Agent": ua } });
