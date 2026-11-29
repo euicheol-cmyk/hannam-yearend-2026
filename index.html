@@ -437,7 +437,7 @@
     <div id="restaurantList"></div>
   </div>
 
-  <!-- 3. 식당 직접 추가 (네이버 지도 연동) -->
+  <!-- 3. 식당 직접 추가 (네이버 지도 초간편 연동) -->
   <div class="card">
     <div class="card-title">
       <span>3. 식당 직접 추가하기</span>
@@ -447,24 +447,28 @@
 한남 사야
 서울 용산구 대사관로 66 2층
 https://naver.me/59NjuSgv" oninput="parseNaverShare()"></textarea>
-    <div class="helper">네이버 지도에서 복사한 3줄을 붙여넣으면 이름·주소·링크가 자동 입력돼요!</div>
+    <div class="helper">붙여넣기만 하면 식당 이름·주소·지도·음식 종류까지 자동으로 잡혀요!</div>
+    <div id="autoDetectPreview" style="display:none; margin-top:8px; padding:10px 12px; border-radius:10px; background:#f8fafc; font-size:13px; color:#333d4b;"></div>
 
-    <label class="field-label">식당 이름 *</label>
-    <input type="text" id="restName" placeholder="예: 한남 사야" />
+    <button type="button" class="btn-primary" style="width:100%; margin-top:12px;" onclick="addRestaurant()">바로 투표 후보에 올리기</button>
 
-    <label class="field-label">주소</label>
-    <input type="text" id="restAddr" placeholder="예: 서울 용산구 대사관로 66 2층" />
+    <details style="margin-top:12px;">
+      <summary style="font-size:12px; font-weight:600; color:var(--sub); cursor:pointer; user-select:none;">직접 입력 / 카테고리·메모 수정 (선택)</summary>
+      <label class="field-label">식당 이름 *</label>
+      <input type="text" id="restName" placeholder="예: 한남 사야" />
 
-    <label class="field-label">네이버 지도 링크</label>
-    <input type="url" id="restUrl" placeholder="https://naver.me/..." />
+      <label class="field-label">주소</label>
+      <input type="text" id="restAddr" placeholder="예: 서울 용산구 대사관로 66 2층" />
 
-    <label class="field-label">음식 카테고리 (못 먹는 음식 자동 알림용)</label>
-    <div class="chip-group" id="newRestCategories"></div>
+      <label class="field-label">네이버 지도 링크</label>
+      <input type="url" id="restUrl" placeholder="https://naver.me/..." />
 
-    <label class="field-label">룸 / 가격 / 한 줄 메모</label>
-    <input type="text" id="restMemo" placeholder="예: 15인 룸 있음, 수제오뎅탕 맛집" />
+      <label class="field-label">음식 카테고리 (자동 선택됨 · 수정 가능)</label>
+      <div class="chip-group" id="newRestCategories"></div>
 
-    <button type="button" class="btn-primary" style="width:100%; margin-top:14px;" onclick="addRestaurant()">투표 후보에 올리기</button>
+      <label class="field-label">룸 / 가격 / 한 줄 메모 (선택)</label>
+      <input type="text" id="restMemo" placeholder="예: 15인 룸 있음, 수제오뎅탕 맛집" />
+    </details>
   </div>
 </div>
 
@@ -708,10 +712,41 @@ https://naver.me/59NjuSgv" oninput="parseNaverShare()"></textarea>
     }
   }
 
+  function guessCategories(text) {
+    const t = String(text || "").toLowerCase();
+    const cats = [];
+    if (/회|수산|초밥|스시|오마카세|참치|어시장|해물|조개|대게|랍스터|생선|이자카야|사야|오뎅|야키토리|갓포/.test(t)) {
+      cats.push("해산물/회");
+    }
+    if (/이자카야|사야|야키토리|사케|주점|펍|바|호프|포차|술집/.test(t)) {
+      cats.push("이자카야/술집");
+    }
+    if (/양고기|양갈비|양꼬치|징기스칸|공간양|램/.test(t)) {
+      cats.push("양고기");
+    }
+    if (/갈비|삼겹|목살|한우|소고기|돼지|고기|구이|정육|곱창|대창|막창|스테이크|화포|육회|보쌈|족발/.test(t)) {
+      cats.push("돼지/소고기");
+    }
+    if (/중식|중국|차이나|짜장|짬뽕|탕수육|마라|훠궈|딤섬|양장피|청/.test(t)) {
+      cats.push("중식");
+    }
+    if (/매운|불닭|쭈꾸미|낙지|닭발|떡볶이|마라/.test(t)) {
+      cats.push("매운 요리");
+    }
+    if (!cats.length && /한식|국밥|전|수육|백반|찌개|전골|북엇국|한정식/.test(t)) {
+      cats.push("한식/안주");
+    }
+    return [...new Set(cats)];
+  }
+
   function parseNaverShare() {
     const text = document.getElementById("naverPaste").value;
     const lines = text.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
-    if (!lines.length) return;
+    const preview = document.getElementById("autoDetectPreview");
+    if (!lines.length) {
+      preview.style.display = "none";
+      return;
+    }
 
     const urlLine = lines.find(l => /https?:\/\/\S+/.test(l));
     if (urlLine) {
@@ -720,8 +755,21 @@ https://naver.me/59NjuSgv" oninput="parseNaverShare()"></textarea>
     }
 
     const nonUrlLines = lines.filter(l => !/^https?:\/\//.test(l));
-    if (nonUrlLines[0]) document.getElementById("restName").value = nonUrlLines[0];
-    if (nonUrlLines[1]) document.getElementById("restAddr").value = nonUrlLines[1];
+    const nameVal = nonUrlLines[0] || "";
+    const addrVal = nonUrlLines[1] || "";
+    if (nameVal) document.getElementById("restName").value = nameVal;
+    if (addrVal) document.getElementById("restAddr").value = addrVal;
+
+    selectedNewCats = guessCategories(nameVal + " " + text);
+    renderNewCats();
+
+    if (nameVal) {
+      const catText = selectedNewCats.length ? selectedNewCats.join(", ") : "일반";
+      preview.innerHTML = `✅ <b>${escapeHtml(nameVal)}</b>${addrVal ? ` · ${escapeHtml(addrVal)}` : ""}<br><span style="color:var(--primary); font-weight:600;">자동 분류: ${escapeHtml(catText)}</span>`;
+      preview.style.display = "block";
+    } else {
+      preview.style.display = "none";
+    }
   }
 
   function toggleNewCat(catId) {
@@ -758,6 +806,7 @@ https://naver.me/59NjuSgv" oninput="parseNaverShare()"></textarea>
     state.restaurants.push({ ...newRest, votes: [currentUser] });
 
     document.getElementById("naverPaste").value = "";
+    document.getElementById("autoDetectPreview").style.display = "none";
     document.getElementById("restName").value = "";
     document.getElementById("restAddr").value = "";
     document.getElementById("restUrl").value = "";
