@@ -405,18 +405,26 @@
   <!-- 실시간 투표 결과 요약 -->
   <div class="card" id="summaryCard">
     <div class="card-title">
-      <span>📊 실시간 투표 결과</span>
+      <span>📊 실시간 투표 결과 요약</span>
       <span style="font-size:12px; font-weight:600; color:var(--sub);" id="summaryTotalVotes">총 0표</span>
     </div>
     <div id="liveSummaryList" style="font-size:13px; color:#333d4b; line-height:1.6;">아직 투표 내역이 없어요.</div>
+    <div id="liveMetaSummary" style="margin-top:10px; padding-top:10px; border-top:1px solid var(--border); font-size:12.5px; color:#4e5968; line-height:1.7;"></div>
   </div>
 
-  <!-- 1. 못 먹는 음식 체크 -->
+  <!-- 1. 도착 시간 · 2차 · 못 먹는 음식 체크 -->
   <div class="card">
     <div class="card-title">
-      <span>1. 못 먹는 음식 체크</span>
+      <span>1. 참석 시간 · 2차 · 못 먹는 음식</span>
     </div>
-    <div style="font-size:13px; color:var(--sub);">피해야 하는 음식을 눌러 주세요. (중복 선택 가능)</div>
+
+    <div style="font-size:13px; font-weight:700; color:#333d4b; margin-top:4px;">⏰ 식당 도착 가능 시간 (1개 선택)</div>
+    <div class="chip-group" id="arrivalChips"></div>
+
+    <div style="font-size:13px; font-weight:700; color:#333d4b; margin-top:14px;">🍻 2차 참석 가능 여부 (1개 선택)</div>
+    <div class="chip-group" id="afterPartyChips"></div>
+
+    <div style="font-size:13px; font-weight:700; color:#333d4b; margin-top:14px;">🚫 못 먹는 음식 (중복 선택 가능)</div>
     <div class="chip-group" id="restrictionChips"></div>
     <div class="row" style="margin-top:10px;">
       <input type="text" id="customRestriction" placeholder="기타 입력 (예: 고수, 땅콩)" style="flex:1;" />
@@ -478,6 +486,19 @@ https://naver.me/59NjuSgv" oninput="parseNaverShare()"></textarea>
   // Firebase Realtime Database (경로별 저장으로 동시 투표 충돌 방지)
   const FB_BASE = "https://hanam-55398-default-rtdb.asia-southeast1.firebasedatabase.app/vote";
   const MAX_PARTICIPANTS = 15;
+
+  const ARRIVAL_OPTIONS = [
+    { id: "6시 반", label: "🕕 6시 반" },
+    { id: "7시", label: "🕖 7시" },
+    { id: "8시", label: "🕗 8시" },
+    { id: "9시 이후", label: "🕘 9시 이후" }
+  ];
+
+  const AFTER_PARTY_OPTIONS = [
+    { id: "2차 가능", label: "🍻 2차 가능" },
+    { id: "1차만 가능", label: "🏠 1차만 가능" },
+    { id: "당일 봐서", label: "🤔 당일 봐서" }
+  ];
 
   const RESTRICTION_OPTIONS = [
     { id: "해산물/회", label: "🐟 해산물/회" },
@@ -585,7 +606,24 @@ https://naver.me/59NjuSgv" oninput="parseNaverShare()"></textarea>
   function ensureUser() {
     if (!state.users) state.users = {};
     if (!state.users[currentUser]) {
-      state.users[currentUser] = { restrictions: [] };
+      state.users[currentUser] = { restrictions: [], arrivalTime: "", afterParty: "" };
+    }
+  }
+
+  async function saveMyUser() {
+    ensureUser();
+    const u = state.users[currentUser];
+    saveLocal();
+    render();
+    try {
+      await fbReq(`/users/${currentUser}`, "PUT", {
+        restrictions: u.restrictions || [],
+        arrivalTime: u.arrivalTime || "",
+        afterParty: u.afterParty || ""
+      });
+      await syncRemote();
+    } catch (e) {
+      showToast("저장 오류 — 다시 시도해 주세요");
     }
   }
 
@@ -626,6 +664,22 @@ https://naver.me/59NjuSgv" oninput="parseNaverShare()"></textarea>
     }
   }
 
+  async function toggleArrival(val) {
+    ensureUser();
+    const cur = state.users[currentUser].arrivalTime || "";
+    state.users[currentUser].arrivalTime = cur === val ? "" : val;
+    showToast(cur === val ? "도착 시간을 해제했어요" : `도착 시간: ${val}`);
+    await saveMyUser();
+  }
+
+  async function toggleAfterParty(val) {
+    ensureUser();
+    const cur = state.users[currentUser].afterParty || "";
+    state.users[currentUser].afterParty = cur === val ? "" : val;
+    showToast(cur === val ? "2차 여부를 해제했어요" : `2차 여부: ${val}`);
+    await saveMyUser();
+  }
+
   async function toggleRestriction(item) {
     ensureUser();
     const list = state.users[currentUser].restrictions || [];
@@ -637,14 +691,7 @@ https://naver.me/59NjuSgv" oninput="parseNaverShare()"></textarea>
       showToast("반영됐어요");
     }
     state.users[currentUser].restrictions = list;
-    saveLocal();
-    render();
-    try {
-      await fbReq(`/users/${currentUser}`, "PUT", { restrictions: list });
-      await syncRemote();
-    } catch (e) {
-      showToast("저장 오류 — 다시 시도해 주세요");
-    }
+    await saveMyUser();
   }
 
   async function addCustomRestriction() {
@@ -657,14 +704,7 @@ https://naver.me/59NjuSgv" oninput="parseNaverShare()"></textarea>
     state.users[currentUser].restrictions = list;
     input.value = "";
     showToast("추가됐어요");
-    saveLocal();
-    render();
-    try {
-      await fbReq(`/users/${currentUser}`, "PUT", { restrictions: list });
-      await syncRemote();
-    } catch (e) {
-      showToast("저장 오류 — 다시 시도해 주세요");
-    }
+    await saveMyUser();
   }
 
   async function toggleVote(restId) {
@@ -868,8 +908,13 @@ https://naver.me/59NjuSgv" oninput="parseNaverShare()"></textarea>
 
   function render() {
     const activeSet = new Set();
+    const arrivalMap = {};
+    const afterMap = {};
     Object.keys(state.users || {}).forEach(u => {
-      if ((state.users[u].restrictions || []).length > 0) activeSet.add(u);
+      const info = state.users[u] || {};
+      if ((info.restrictions || []).length > 0 || info.arrivalTime || info.afterParty) activeSet.add(u);
+      if (info.arrivalTime) arrivalMap[info.arrivalTime] = (arrivalMap[info.arrivalTime] || 0) + 1;
+      if (info.afterParty) afterMap[info.afterParty] = (afterMap[info.afterParty] || 0) + 1;
     });
     (state.restaurants || []).forEach(r => {
       (r.votes || []).forEach(v => activeSet.add(v));
@@ -878,7 +923,16 @@ https://naver.me/59NjuSgv" oninput="parseNaverShare()"></textarea>
     document.getElementById("participantCount").textContent = `${count} / ${MAX_PARTICIPANTS}명 참여`;
     document.getElementById("progressFill").style.width = `${Math.min(100, (count / MAX_PARTICIPANTS) * 100)}%`;
 
-    const myRes = (state.users && state.users[currentUser] && state.users[currentUser].restrictions) || [];
+    const myInfo = (state.users && state.users[currentUser]) || {};
+    document.getElementById("arrivalChips").innerHTML = ARRIVAL_OPTIONS.map(opt => `
+      <span class="chip ${myInfo.arrivalTime === opt.id ? 'cat-active' : ''}" onclick="toggleArrival('${escapeHtml(opt.id)}')">${escapeHtml(opt.label)} (${arrivalMap[opt.id] || 0})</span>
+    `).join("");
+
+    document.getElementById("afterPartyChips").innerHTML = AFTER_PARTY_OPTIONS.map(opt => `
+      <span class="chip ${myInfo.afterParty === opt.id ? 'cat-active' : ''}" onclick="toggleAfterParty('${escapeHtml(opt.id)}')">${escapeHtml(opt.label)} (${afterMap[opt.id] || 0})</span>
+    `).join("");
+
+    const myRes = myInfo.restrictions || [];
     const customOnes = myRes.filter(x => !RESTRICTION_OPTIONS.some(o => o.id === x));
     const allOpts = [
       ...RESTRICTION_OPTIONS,
@@ -910,7 +964,15 @@ https://naver.me/59NjuSgv" oninput="parseNaverShare()"></textarea>
             <span style="color:var(--primary); font-weight:700;">${(r.votes || []).length}표</span>
           </div>
         `).join("")
-      : `아직 투표가 시작되지 않았어요. 아래에서 마음에 드는 식당을 눌러 주세요!`;
+      : `아직 식당 투표가 시작되지 않았어요.`;
+
+    const arrivalSummary = ARRIVAL_OPTIONS.filter(o => arrivalMap[o.id]).map(o => `${o.id} ${arrivalMap[o.id]}명`).join(" · ") || "미정";
+    const afterSummary = AFTER_PARTY_OPTIONS.filter(o => afterMap[o.id]).map(o => `${o.id} ${afterMap[o.id]}명`).join(" · ") || "미정";
+    const resSummaryInline = resKeys.length ? resKeys.map(k => `${escapeHtml(k)} ${resCountMap[k]}명`).join(" · ") : "없음";
+    document.getElementById("liveMetaSummary").innerHTML =
+      `<div><b>⏰ 도착 시간:</b> ${arrivalSummary}</div>` +
+      `<div><b>🍻 2차 여부:</b> ${afterSummary}</div>` +
+      `<div><b>🚫 못 먹는 음식:</b> ${resSummaryInline}</div>`;
 
     const maxVotes = Math.max(1, ...sorted.map(r => (r.votes || []).length));
     document.getElementById("restaurantCount").textContent = `총 ${sorted.length}곳`;
