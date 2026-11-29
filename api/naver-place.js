@@ -41,6 +41,29 @@ function mapNaverCategory(rawCat, text) {
   return [...new Set(mapped)];
 }
 
+// 네이버 플레이스 페이지의 Apollo 캐시에서 "PlaceMenuItem:ID" 항목을 순서대로 추출
+function extractMenuItems(html) {
+  const items = [];
+  const seen = new Set();
+  const pos = [];
+  const marker = /"(?:__ref":")?PlaceMenuItem:/g;
+  let m;
+  while ((m = marker.exec(html))) pos.push(m.index);
+  for (let i = 0; i < pos.length; i++) {
+    const seg = html.slice(pos[i], pos[i + 1] || pos[i] + 3000);
+    // 실제 항목 정의만 (__ref 참조·관련링크 제외)
+    if (!/PlaceMenuItem:[^"]+":\{"__typename":"PlaceMenuItem"/.test(seg)) continue;
+    const nameM = seg.match(/"name":"((?:[^"\\]|\\.)*)"/);
+    if (!nameM) continue;
+    const name = decodeUnicode(nameM[1]).trim();
+    if (!name || seen.has(name)) continue;
+    seen.add(name);
+    const priceM = seg.match(/"displayText":"((?:[^"\\]|\\.)*)"/);
+    items.push({ name, price: priceM ? decodeUnicode(priceM[1]).trim() : "" });
+  }
+  return items;
+}
+
 module.exports = async (req, res) => {
   res.setHeader("Access-Control-Allow-Origin", "*");
   res.setHeader("Access-Control-Allow-Methods", "GET, OPTIONS");
@@ -81,17 +104,15 @@ module.exports = async (req, res) => {
     const rawCategory = decodeUnicode((catMatch && catMatch[1]) || "");
     const roadAddress = decodeUnicode((addrMatch && addrMatch[1]) || "");
 
-    const menuMatches = [...html.matchAll(/"Menu:[^"]+":\{[^}]*?"name":"([^"]+)"/g)]
-      .map(m => decodeUnicode(m[1]))
-      .filter(Boolean)
-      .slice(0, 4);
+    const menuItems = extractMenuItems(html);
+    const menuMatches = menuItems.map(it => it.name).slice(0, 4);
+    const menuWithPrice = menuItems.slice(0, 4).map(it => (it.price ? `${it.name} ${it.price}` : it.name));
 
     const mappedCategories = mapNaverCategory(rawCategory, `${name} ${menuMatches.join(" ")}`);
     const categories = mappedCategories.length ? mappedCategories : (rawCategory ? [rawCategory] : ["기타"]);
 
     const memoParts = [];
     if (rawCategory) memoParts.push(rawCategory);
-    if (menuMatches.length) memoParts.push(`대표메뉴: ${menuMatches.slice(0, 3).join(", ")}`);
     if (ogDesc) memoParts.push(ogDesc);
 
     return res.status(200).json({
@@ -101,6 +122,8 @@ module.exports = async (req, res) => {
       categories,
       address: roadAddress,
       menus: menuMatches,
+      menuItems: menuItems.slice(0, 6),
+      menuText: menuWithPrice.join(" · "),
       description: ogDesc,
       memo: memoParts.join(" · "),
       url: rawUrl,

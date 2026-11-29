@@ -788,6 +788,9 @@ https://naver.me/59NjuSgv" oninput="parseNaverShare()"></textarea>
               `✅ <b>${escapeHtml(info.name || nameVal)}</b>` +
               (info.rawCategory ? ` <span class="tag">${escapeHtml(info.rawCategory)}</span>` : "") +
               (info.address ? `<br><span style="color:var(--sub); font-size:12px;">${escapeHtml(info.address)}</span>` : "") +
+              ((info.menuText || (info.menus && info.menus.length))
+                ? `<br><span style="font-size:12px;">🍽 ${escapeHtml(info.menuText || info.menus.join(" · "))}</span>`
+                : "") +
               (info.memo ? `<br><span style="color:var(--primary); font-size:12px; font-weight:600;">${escapeHtml(info.memo)}</span>` : "");
             return;
           }
