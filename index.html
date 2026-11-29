@@ -442,12 +442,12 @@
     <div class="card-title">
       <span>3. 식당 직접 추가하기</span>
     </div>
-    <label class="field-label" style="margin-top:0;">네이버 지도 앱 '공유하기 → 복사' 내용 붙여넣기</label>
+    <label class="field-label" style="margin-top:0;">네이버 지도 앱 '공유하기 → 복사' 내용 또는 링크 붙여넣기</label>
     <textarea id="naverPaste" rows="3" placeholder="예시:
 한남 사야
 서울 용산구 대사관로 66 2층
 https://naver.me/59NjuSgv" oninput="parseNaverShare()"></textarea>
-    <div class="helper">붙여넣기만 하면 식당 이름·주소·지도·음식 종류까지 자동으로 잡혀요!</div>
+    <div class="helper">네이버 지도 링크만 붙여넣어도 실제 업종·대표메뉴·리뷰·주소가 자동으로 채워져요!</div>
     <div id="autoDetectPreview" style="display:none; margin-top:8px; padding:10px 12px; border-radius:10px; background:#f8fafc; font-size:13px; color:#333d4b;"></div>
 
     <button type="button" class="btn-primary" style="width:100%; margin-top:12px;" onclick="addRestaurant()">바로 투표 후보에 올리기</button>
@@ -739,7 +739,9 @@ https://naver.me/59NjuSgv" oninput="parseNaverShare()"></textarea>
     return [...new Set(cats)];
   }
 
-  function parseNaverShare() {
+  let naverFetchSeq = 0;
+
+  async function parseNaverShare() {
     const text = document.getElementById("naverPaste").value;
     const lines = text.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
     const preview = document.getElementById("autoDetectPreview");
@@ -748,10 +750,10 @@ https://naver.me/59NjuSgv" oninput="parseNaverShare()"></textarea>
       return;
     }
 
-    const urlLine = lines.find(l => /https?:\/\/\S+/.test(l));
-    if (urlLine) {
-      const m = urlLine.match(/https?:\/\/\S+/);
-      if (m) document.getElementById("restUrl").value = m[0];
+    const urlMatch = text.match(/https?:\/\/\S+/);
+    const extractedUrl = urlMatch ? urlMatch[0] : "";
+    if (extractedUrl) {
+      document.getElementById("restUrl").value = extractedUrl;
     }
 
     const nonUrlLines = lines.filter(l => !/^https?:\/\//.test(l));
@@ -762,6 +764,36 @@ https://naver.me/59NjuSgv" oninput="parseNaverShare()"></textarea>
 
     selectedNewCats = guessCategories(nameVal + " " + text);
     renderNewCats();
+
+    if (extractedUrl && /naver\.me|place\.naver\.com|map\.naver\.com/i.test(extractedUrl)) {
+      const seq = ++naverFetchSeq;
+      preview.innerHTML = `🔍 네이버 지도에서 실제 업종·메뉴·정보를 불러오는 중...`;
+      preview.style.display = "block";
+
+      const apiOrigin = location.hostname.endsWith("vercel.app") ? "" : "https://hannam-yearend-2026.vercel.app";
+      try {
+        const res = await fetch(`${apiOrigin}/api/naver-place?url=${encodeURIComponent(extractedUrl)}`);
+        if (seq !== naverFetchSeq) return;
+        if (res.ok) {
+          const info = await res.json();
+          if (info && info.ok) {
+            if (info.name) document.getElementById("restName").value = info.name;
+            if (info.address) document.getElementById("restAddr").value = info.address;
+            if (info.memo) document.getElementById("restMemo").value = info.memo;
+            if (Array.isArray(info.categories) && info.categories.length) {
+              selectedNewCats = info.categories;
+              renderNewCats();
+            }
+            preview.innerHTML =
+              `✅ <b>${escapeHtml(info.name || nameVal)}</b>` +
+              (info.rawCategory ? ` <span class="tag">${escapeHtml(info.rawCategory)}</span>` : "") +
+              (info.address ? `<br><span style="color:var(--sub); font-size:12px;">${escapeHtml(info.address)}</span>` : "") +
+              (info.memo ? `<br><span style="color:var(--primary); font-size:12px; font-weight:600;">${escapeHtml(info.memo)}</span>` : "");
+            return;
+          }
+        }
+      } catch (e) {}
+    }
 
     if (nameVal) {
       const catText = selectedNewCats.length ? selectedNewCats.join(", ") : "일반";
