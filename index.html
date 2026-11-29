@@ -1023,7 +1023,8 @@ https://naver.me/59NjuSgv" oninput="parseNaverShare()"></textarea>
 
     const sorted = [...(state.restaurants || [])].sort((a, b) => (b.votes || []).length - (a.votes || []).length);
     const totalVotes = sorted.reduce((acc, r) => acc + (r.votes || []).length, 0);
-    document.getElementById("summaryTotalVotes").textContent = `총 ${totalVotes}표`;
+    const voterCount = new Set(sorted.flatMap(r => r.votes || [])).size;
+    document.getElementById("summaryTotalVotes").textContent = `${voterCount}명 참여 · 총 ${totalVotes}표`;
     const votedOnes = sorted.filter(r => (r.votes || []).length > 0);
     document.getElementById("liveSummaryList").innerHTML = votedOnes.length
       ? votedOnes.map((r, i) => `
