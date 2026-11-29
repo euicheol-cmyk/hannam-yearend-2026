@@ -105,26 +105,61 @@ module.exports = async (req, res) => {
     const roadAddress = decodeUnicode((addrMatch && addrMatch[1]) || "");
 
     const menuItems = extractMenuItems(html);
-    const menuMatches = menuItems.map(it => it.name).slice(0, 3);
-    const pricedItems = menuItems.filter(it => it.price && !/변동|무료/.test(it.price));
-    const topMenus = (pricedItems.length ? pricedItems : menuItems).slice(0, 2);
-    const menuWithPrice = topMenus.map(it => (it.price ? `${it.name} ${it.price}` : it.name));
+    const menuMatches = menuItems.map(it => it.name).slice(0, 4);
+    const meaningfulMenus = menuItems.filter(it => !/세트\d*$/i.test(it.name));
+    const displayMenus = (meaningfulMenus.length ? meaningfulMenus : menuItems).slice(0, 3).map(it => it.name);
+
+    // 가격대 추출 (예: 2~4만 원대)
+    const prices = menuItems
+      .map(it => {
+        const m = String(it.price || "").replace(/,/g, "").match(/(\d+)/);
+        return m ? parseInt(m[1], 10) : 0;
+      })
+      .filter(p => p >= 5000 && p <= 500000);
+    let priceRangeText = "";
+    if (prices.length) {
+      const minMan = Math.floor(Math.min(...prices) / 10000) || 1;
+      const maxMan = Math.ceil(Math.max(...prices) / 10000);
+      priceRangeText = minMan === maxMan ? `${minMan}만 원대` : `${minMan}~${maxMan}만 원대`;
+    }
 
     const convMatch = html.match(/"conveniences":\[([^\]]*)\]/);
-    const conveniences = convMatch
-      ? [...convMatch[1].matchAll(/"([^"]+)"/g)]
-          .map(m => decodeUnicode(m[1]))
-          .filter(c => /단체|룸|대관|예약|주차|발렛|콜키지/.test(c))
-          .slice(0, 3)
+    const allConv = convMatch
+      ? [...convMatch[1].matchAll(/"([^"]+)"/g)].map(m => decodeUnicode(m[1]))
       : [];
+
+    // 1) 공간/룸/단체 안내
+    const hasRoom = allConv.some(c => /룸|대관/.test(c));
+    const hasGroup = allConv.some(c => /단체/.test(c));
+    const hasReserv = allConv.some(c => /예약/.test(c));
+    let spaceText = "";
+    if (hasRoom) spaceText = "룸 보유(15인 가능 여부 확인 필요)";
+    else if (hasGroup) spaceText = `단체석${hasReserv ? "·예약" : ""} 가능(단독 룸 확인 필요)`;
+    else spaceText = `${hasReserv ? "예약 가능 · " : ""}단체·룸 여부 확인 필요`;
+
+    // 2) 대표 메뉴 + 가격대
+    let menuSummary = "";
+    if (displayMenus.length && priceRangeText) {
+      menuSummary = `${displayMenus.join("·")} 등 ${priceRangeText}`;
+    } else if (displayMenus.length) {
+      menuSummary = displayMenus.join("·");
+    } else if (priceRangeText) {
+      menuSummary = `메뉴 ${priceRangeText}`;
+    }
+
+    // 3) 주차 / 한 줄 특징
+    const extraParts = [];
+    const parkingConv = allConv.find(c => /주차|발렛/.test(c));
+    if (parkingConv) extraParts.push(parkingConv);
+    const microMatch = html.match(/"microReviews":\["([^"]+)"/);
+    if (microMatch && !parkingConv) {
+      extraParts.push(decodeUnicode(microMatch[1]));
+    }
 
     const mappedCategories = mapNaverCategory(rawCategory, `${name} ${menuMatches.join(" ")}`);
     const categories = mappedCategories.length ? mappedCategories : (rawCategory ? [rawCategory] : ["기타"]);
 
-    const memoParts = [];
-    if (conveniences.length) memoParts.push(conveniences.join("·"));
-    if (menuWithPrice.length) memoParts.push(menuWithPrice.join(" / "));
-    if (!memoParts.length && rawCategory) memoParts.push(rawCategory);
+    const memoParts = [spaceText, menuSummary, ...extraParts].filter(Boolean);
 
     return res.status(200).json({
       ok: true,
@@ -134,7 +169,7 @@ module.exports = async (req, res) => {
       address: roadAddress,
       menus: menuMatches,
       menuItems: menuItems.slice(0, 4),
-      menuText: menuWithPrice.join(" / "),
+      menuText: menuSummary,
       description: ogDesc,
       memo: memoParts.join(" · "),
       url: rawUrl,
